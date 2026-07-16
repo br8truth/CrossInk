@@ -223,6 +223,7 @@ class CrossPointSettings {
     JOIN_NETWORK = 19,
     CREATE_HOTSPOT = 20,
     CREATE_CLIPPING = 21,
+    DICTIONARY = 22,
     SHORT_PWRBTN_COUNT
   };
 
