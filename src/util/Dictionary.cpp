@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cstring>
+#include <iterator>
 
 #include "DictZip.h"
 #include "DictionaryRegistry.h"
@@ -28,6 +29,140 @@ struct QidxHeader {
   uint32_t idxFileSize = 0;
   bool valid = false;
 };
+
+struct IrregularForm {
+  const char* form;
+  const char* lemma;
+};
+
+// Compact high-frequency exceptions that suffix stripping cannot recover.
+// The table lives in flash and is scanned only after an exact lookup misses.
+static constexpr IrregularForm IRREGULAR_FORMS[] = {
+    {"am", "be"},
+    {"are", "be"},
+    {"ate", "eat"},
+    {"been", "be"},
+    {"best", "good"},
+    {"better", "good"},
+    {"bought", "buy"},
+    {"broke", "break"},
+    {"broken", "break"},
+    {"brought", "bring"},
+    {"came", "come"},
+    {"children", "child"},
+    {"chose", "choose"},
+    {"chosen", "choose"},
+    {"criteria", "criterion"},
+    {"did", "do"},
+    {"done", "do"},
+    {"drank", "drink"},
+    {"driven", "drive"},
+    {"drove", "drive"},
+    {"drunk", "drink"},
+    {"eaten", "eat"},
+    {"farther", "far"},
+    {"farthest", "far"},
+    {"fell", "fall"},
+    {"felt", "feel"},
+    {"feet", "foot"},
+    {"flew", "fly"},
+    {"flown", "fly"},
+    {"found", "find"},
+    {"further", "far"},
+    {"furthest", "far"},
+    {"gave", "give"},
+    {"geese", "goose"},
+    {"given", "give"},
+    {"gone", "go"},
+    {"got", "get"},
+    {"gotten", "get"},
+    {"had", "have"},
+    {"has", "have"},
+    {"held", "hold"},
+    {"indices", "index"},
+    {"is", "be"},
+    {"kept", "keep"},
+    {"knew", "know"},
+    {"known", "know"},
+    {"least", "little"},
+    {"left", "leave"},
+    {"less", "little"},
+    {"lost", "lose"},
+    {"made", "make"},
+    {"matrices", "matrix"},
+    {"men", "man"},
+    {"met", "meet"},
+    {"mice", "mouse"},
+    {"more", "much"},
+    {"most", "much"},
+    {"oxen", "ox"},
+    {"paid", "pay"},
+    {"people", "person"},
+    {"phenomena", "phenomenon"},
+    {"ran", "run"},
+    {"ridden", "ride"},
+    {"rode", "ride"},
+    {"sang", "sing"},
+    {"sat", "sit"},
+    {"saw", "see"},
+    {"seen", "see"},
+    {"slept", "sleep"},
+    {"spoke", "speak"},
+    {"spoken", "speak"},
+    {"stood", "stand"},
+    {"sung", "sing"},
+    {"taken", "take"},
+    {"taught", "teach"},
+    {"teeth", "tooth"},
+    {"thought", "think"},
+    {"told", "tell"},
+    {"took", "take"},
+    {"understood", "understand"},
+    {"was", "be"},
+    {"went", "go"},
+    {"were", "be"},
+    {"women", "woman"},
+    {"won", "win"},
+    {"wore", "wear"},
+    {"worn", "wear"},
+    {"worse", "bad"},
+    {"worst", "bad"},
+    {"written", "write"},
+    {"wrote", "write"},
+};
+
+uint8_t editDistanceAtMostTwo(const char* left, const char* right) {
+  constexpr size_t MAX_SUGGESTION_BYTES = 64;
+  const size_t leftLen = strlen(left);
+  const size_t rightLen = strlen(right);
+  if (leftLen == 0 || rightLen == 0 || leftLen > MAX_SUGGESTION_BYTES || rightLen > MAX_SUGGESTION_BYTES ||
+      (leftLen > rightLen ? leftLen - rightLen : rightLen - leftLen) > 2) {
+    return 3;
+  }
+  for (size_t i = 0; i < leftLen; i++)
+    if (static_cast<unsigned char>(left[i]) >= 0x80) return 3;
+  for (size_t i = 0; i < rightLen; i++)
+    if (static_cast<unsigned char>(right[i]) >= 0x80) return 3;
+
+  uint8_t previous[MAX_SUGGESTION_BYTES + 1];
+  uint8_t current[MAX_SUGGESTION_BYTES + 1];
+  for (size_t column = 0; column <= rightLen; column++) previous[column] = static_cast<uint8_t>(column);
+  for (size_t row = 1; row <= leftLen; row++) {
+    current[0] = static_cast<uint8_t>(row);
+    uint8_t rowBest = current[0];
+    for (size_t column = 1; column <= rightLen; column++) {
+      const uint8_t substitution =
+          static_cast<uint8_t>(previous[column - 1] + (std::tolower(static_cast<unsigned char>(left[row - 1])) !=
+                                                       std::tolower(static_cast<unsigned char>(right[column - 1]))));
+      current[column] = std::min(
+          {static_cast<uint8_t>(previous[column] + 1), static_cast<uint8_t>(current[column - 1] + 1), substitution});
+      rowBest = std::min(rowBest, current[column]);
+    }
+    if (rowBest > 2) return 3;
+    memcpy(previous, current, rightLen + 1);
+  }
+  return previous[rightLen] <= 2 ? previous[rightLen] : 3;
+}
 
 QidxHeader readQidxHeader(HalFile& qidx, uint32_t sampleInterval) {
   QidxHeader header;
@@ -332,7 +467,7 @@ std::string Dictionary::cleanWord(const char* word) {
 
 void Dictionary::stemVariants(const std::string& word, std::vector<std::string>& out) {
   out.clear();
-  out.reserve(6);
+  out.reserve(8);
   const size_t n = word.size();
   const auto add = [&out](std::string v) {
     if (std::find(out.begin(), out.end(), v) == out.end()) out.push_back(std::move(v));
@@ -342,6 +477,10 @@ void Dictionary::stemVariants(const std::string& word, std::vector<std::string>&
     const size_t len = strlen(suffix);
     return n > len && word.compare(n - len, len, suffix) == 0;
   };
+
+  const auto irregular = std::find_if(std::begin(IRREGULAR_FORMS), std::end(IRREGULAR_FORMS),
+                                      [&word](const IrregularForm& candidate) { return word == candidate.form; });
+  if (irregular != std::end(IRREGULAR_FORMS)) add(irregular->lemma);
 
   if (endsWith("'s")) add(word.substr(0, n - 2));
   if (endsWith("\xE2\x80\x99s")) add(word.substr(0, n - 4));  // U+2019 apostrophe
@@ -375,4 +514,60 @@ bool Dictionary::lookup(const char* word, std::string& definitionOut, std::strin
   }
   if (!location.found) return false;
   return readDefinition(location, definitionOut);
+}
+
+bool Dictionary::suggest(const char* word, std::string& suggestionOut) {
+  suggestionOut.clear();
+  const std::string target = cleanWord(word);
+  if (target.empty() || !isOpen() || target.size() > 64) return false;
+
+  HalFile idx;
+  if (!Storage.openFileForRead("DICT", basePath + ".idx", idx)) return false;
+  const uint32_t idxSize = static_cast<uint32_t>(idx.fileSize());
+  uint32_t startByte = 0;
+
+  HalFile qidx;
+  if (Storage.openFileForRead("DICT", basePath + ".qidx", qidx)) {
+    const QidxHeader header = readQidxHeader(qidx, SAMPLE_INTERVAL);
+    if (header.valid && header.idxFileSize == idxSize && header.sampleCount > 0) {
+      uint32_t lo = 0;
+      uint32_t hi = header.sampleCount - 1;
+      while (lo < hi) {
+        const uint32_t mid = (lo + hi + 1) / 2;
+        uint32_t offset = 0;
+        if (!readSampleOffset(qidx, mid, &offset) || !idx.seekSet(offset) ||
+            readWordInto(idx, wordBuf, sizeof(wordBuf)) < 0) {
+          lo = 0;
+          break;
+        }
+        if (StringUtils::asciiCaseCmp(wordBuf, target.c_str()) <= 0)
+          lo = mid;
+        else
+          hi = mid - 1;
+      }
+      if (lo > 0) lo--;
+      readSampleOffset(qidx, lo, &startByte);
+    }
+  }
+
+  if (!idx.seekSet(startByte)) return false;
+  uint8_t bestDistance = 3;
+  uint16_t scanned = 0;
+  uint16_t afterTarget = 0;
+  while (static_cast<uint32_t>(idx.position()) < idxSize && scanned++ < SAMPLE_INTERVAL * 2) {
+    if (readWordInto(idx, wordBuf, sizeof(wordBuf)) < 0) break;
+    uint8_t suffix[8];
+    if (idx.read(suffix, sizeof(suffix)) != static_cast<int>(sizeof(suffix))) break;
+
+    const int comparison = StringUtils::asciiCaseCmp(wordBuf, target.c_str());
+    if (comparison > 0 && ++afterTarget > 96) break;
+    const uint8_t distance = editDistanceAtMostTwo(target.c_str(), wordBuf);
+    if (distance == 0 || distance > bestDistance) continue;
+    if (distance < bestDistance || suggestionOut.empty() ||
+        StringUtils::asciiCaseCmp(wordBuf, suggestionOut.c_str()) < 0) {
+      suggestionOut = wordBuf;
+      bestDistance = distance;
+    }
+  }
+  return !suggestionOut.empty();
 }

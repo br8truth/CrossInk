@@ -8,6 +8,7 @@
 
 #include "activities/Activity.h"
 #include "util/Dictionary.h"
+#include "util/DictionaryRegistry.h"
 
 // Button-driven word selection over the current reader page: Left/Right step
 // through words in reading order, Up/Down jump rows, Confirm looks the word up
@@ -57,8 +58,8 @@ class DictionaryWordSelectActivity final : public Activity {
   uint16_t rowCount = 0;
 
   Dictionary dict;
-  bool dictOpenAttempted = false;
-  bool dictOpenOk = false;
+  std::vector<DictionaryEntry> dictionaries;
+  std::string popupText;
 
   Popup popup = Popup::None;
   StrId popupMsg = StrId::STR_DICT_NOT_FOUND;

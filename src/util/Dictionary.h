@@ -40,6 +40,10 @@ class Dictionary {
   // MAX_DEFINITION_BYTES) and the headword as stored in the index.
   bool lookup(const char* word, std::string& definitionOut, std::string& matchedHeadwordOut);
 
+  // Find a nearby headword within edit distance 2. Intended for a compact
+  // "not found" hint; scans only the sampled index neighbourhood.
+  bool suggest(const char* word, std::string& suggestionOut);
+
   static std::string cleanWord(const char* word);
 
   static constexpr uint32_t MAX_DEFINITION_BYTES = 64 * 1024;

@@ -13,10 +13,11 @@
 class DictionaryDefinitionActivity final : public Activity {
  public:
   explicit DictionaryDefinitionActivity(GfxRenderer& renderer, MappedInputManager& mappedInput, std::string headword,
-                                        std::string definition)
+                                        std::string definition, std::string sourceName)
       : Activity("DictionaryDefinition", renderer, mappedInput),
         headword(std::move(headword)),
-        definition(std::move(definition)) {}
+        definition(std::move(definition)),
+        sourceName(std::move(sourceName)) {}
 
   void onEnter() override;
   void loop() override;
@@ -28,19 +29,25 @@ class DictionaryDefinitionActivity final : public Activity {
   struct Line {
     uint32_t start;
     uint16_t len;
+    uint8_t kindFlags;
+    uint8_t gapBefore;
   };
 
   void wrapText();
-  int measureSpan(int fontId, const char* text, size_t len) const;
+  void wrapBlock(uint32_t start, uint32_t end, uint8_t kind, int fontId, int maxWidth);
+  int measureSpan(int fontId, const char* text, size_t len, uint8_t style) const;
   void drawBody(int fontId, int x, int startY) const;
 
   const std::string headword;
   // Not const: onEnter() normalizes embedded NULs (StarDict multi-type
   // separators) to newlines so C-string APIs see the whole text.
   std::string definition;
+  const std::string sourceName;
   std::vector<Line> lines;
+  std::vector<uint32_t> pageStarts;
+  char metadata[96] = {};
   int currentPage = 0;
   int totalPages = 1;
-  int linesPerPage = 1;
+  int headerHeight = 0;
   ButtonNavigator buttonNavigator;
 };
