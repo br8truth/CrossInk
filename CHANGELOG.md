@@ -2,6 +2,7 @@
 
 ### Added
 
+- Sleep-screen Wallpaper Style setting for switching Page Overlay between transparent PNG artwork and matching solid BMP wallpapers.
 - Dashboard UI theme for the Home screen, showing the current book cover and reading stats.
 - Nearby Position Sync for sending or applying the current EPUB position between two CrossInk devices over ESP-NOW.
 - Web EPUB optimizer support for CrossInk location metadata, so optimized EPUBs can keep better progress and stable page numbers.

@@ -47,6 +47,7 @@ class CrossPointSettings {
     INVERTED_BLACK_AND_WHITE = 2,
     SLEEP_SCREEN_COVER_FILTER_COUNT
   };
+  enum SLEEP_WALLPAPER_STYLE { WALLPAPER_TRANSPARENT = 0, WALLPAPER_SOLID = 1, SLEEP_WALLPAPER_STYLE_COUNT };
 
   // Status bar enum - legacy
   enum STATUS_BAR_MODE {
@@ -308,6 +309,8 @@ class CrossPointSettings {
   uint8_t sleepScreenCoverMode = FIT;
   // Sleep screen cover filter
   uint8_t sleepScreenCoverFilter = NO_FILTER;
+  // Page Overlay wallpaper rendering style
+  uint8_t sleepWallpaperStyle = WALLPAPER_TRANSPARENT;
   // Status bar settings (statusBar retained for migration only)
   uint8_t statusBar = FULL;
   uint8_t statusBarChapterPageCount = 1;
