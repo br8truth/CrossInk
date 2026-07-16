@@ -2,6 +2,7 @@
 
 ### Added
 
+- Offline StarDict dictionary lookup with on-page word selection, configurable reader shortcuts, and paged definitions.
 - Dashboard UI theme for the Home screen, showing the current book cover and reading stats.
 - Nearby Position Sync for sending or applying the current EPUB position between two CrossInk devices over ESP-NOW.
 - Web EPUB optimizer support for CrossInk location metadata, so optimized EPUBs can keep better progress and stable page numbers.
