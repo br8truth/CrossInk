@@ -11,6 +11,8 @@
 
 ### Changed
 
+- Dictionary results now use a reader-friendly layout with cleaned Webster metadata, spaced senses, indented quotations, and separated notes and synonyms.
+- Dictionary lookup now searches installed fallback dictionaries in order, labels the result source, handles common irregular word forms, and suggests a nearby spelling on misses.
 - Large EPUBs, SD-card font-heavy books, and cover thumbnails now open, index, and generate more reliably under low-memory conditions.
 - Home and sleep screens now load more cover and thumbnail data only when needed, reducing reader startup work and reusing cached cover data where possible.
 - Built-in reader font choices have been reduced to Lexend Deca and Bitter, reducing firmware size while keeping fallback glyph coverage.

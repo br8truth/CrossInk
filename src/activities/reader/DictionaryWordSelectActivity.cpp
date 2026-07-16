@@ -6,9 +6,11 @@
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 
+#include <algorithm>
 #include <cctype>
 #include <climits>
 #include <cstdlib>
+#include <cstring>
 
 #include "CrossPointSettings.h"
 #include "DictionaryDefinitionActivity.h"
@@ -37,6 +39,14 @@ bool isSelectableToken(const char* text) {
 
 void indexBuildYield(void*) { vTaskDelay(1); }
 
+int fallbackRank(const std::string& name) {
+  if (name == "gcide") return 1;
+  if (name == "wiktionary-reader") return 2;
+  if (name == "open-english-wordnet") return 3;
+  if (name == "webster-1913") return 4;
+  return 5;
+}
+
 }  // namespace
 
 void DictionaryWordSelectActivity::onEnter() {
@@ -47,6 +57,20 @@ void DictionaryWordSelectActivity::onEnter() {
   // fast path (drawHighlightWithSnapshot skips the read), keeping the
   // full-repaint path as the fallback.
   snapshot = makeUniqueNoThrow<uint8_t[]>(SNAPSHOT_CAPACITY);
+  DictionaryRegistry::discover(dictionaries);
+  if (SETTINGS.dictionaryName[0] == '\0') {
+    dictionaries.clear();
+  } else {
+    // The selected dictionary stays primary. Remaining dictionaries follow a
+    // useful reader-oriented fallback order, then retain registry sort order.
+    std::stable_sort(dictionaries.begin(), dictionaries.end(),
+                     [](const DictionaryEntry& left, const DictionaryEntry& right) {
+                       const bool leftSelected = left.name == SETTINGS.dictionaryName;
+                       const bool rightSelected = right.name == SETTINGS.dictionaryName;
+                       if (leftSelected != rightSelected) return leftSelected;
+                       return fallbackRank(left.name) < fallbackRank(right.name);
+                     });
+  }
   extractWords();
   // Start on the middle row's word nearest mid-screen instead of top-left:
   // any word on the page is then at most half a page of moves away.
@@ -136,30 +160,42 @@ void DictionaryWordSelectActivity::moveVertical(const int direction) {
 
 void DictionaryWordSelectActivity::performLookup() {
   popup = Popup::Busy;
-  if (!dictOpenAttempted) {
-    dictOpenAttempted = true;
-    dictOpenOk = dict.open(SETTINGS.dictionaryName);
-  }
-  const bool indexing = dictOpenOk && dict.needsIndex();
-  popupMsg = indexing ? StrId::STR_DICT_INDEXING : StrId::STR_DICT_LOOKING_UP;
+  popupText.clear();
+  popupMsg = StrId::STR_DICT_LOOKING_UP;
   requestUpdateAndWait();  // paint the page + busy popup before blocking on SD
 
-  bool ok = dictOpenOk;
-  if (ok && indexing) ok = dict.buildIndex(&indexBuildYield);
+  bool searchedAny = false;
+  std::string suggestion;
+  for (const auto& dictionary : dictionaries) {
+    if (!dict.open(dictionary.name.c_str())) continue;
+    if (dict.needsIndex()) {
+      popupMsg = StrId::STR_DICT_INDEXING;
+      requestUpdateAndWait();
+      if (!dict.buildIndex(&indexBuildYield)) continue;
+      popupMsg = StrId::STR_DICT_LOOKING_UP;
+      requestUpdateAndWait();
+    }
+    searchedAny = true;
 
-  std::string definition;
-  std::string headword;
-  const bool found = ok && dict.lookup(words[selected].text, definition, headword);
-
-  if (found) {
-    popup = Popup::None;
-    startActivityForResult(std::make_unique<DictionaryDefinitionActivity>(renderer, mappedInput, std::move(headword),
-                                                                          std::move(definition)),
-                           [this](const ActivityResult&) { requestUpdate(); });
-    return;
+    std::string definition;
+    std::string headword;
+    if (dict.lookup(words[selected].text, definition, headword)) {
+      popup = Popup::None;
+      startActivityForResult(std::make_unique<DictionaryDefinitionActivity>(renderer, mappedInput, std::move(headword),
+                                                                            std::move(definition), dictionary.name),
+                             [this](const ActivityResult&) { requestUpdate(); });
+      return;
+    }
+    if (suggestion.empty()) dict.suggest(words[selected].text, suggestion);
   }
-  popup = ok ? Popup::NotFound : Popup::Error;
-  popupMsg = ok ? StrId::STR_DICT_NOT_FOUND : StrId::STR_DICT_ERROR;
+
+  popup = searchedAny ? Popup::NotFound : Popup::Error;
+  popupMsg = searchedAny ? StrId::STR_DICT_NOT_FOUND : StrId::STR_DICT_ERROR;
+  if (searchedAny && !suggestion.empty()) {
+    popupText = I18N.get(StrId::STR_DICT_NOT_FOUND);
+    popupText.push_back('\n');
+    popupText += suggestion;
+  }
   popupTime = millis();
   requestUpdate();
 }
@@ -168,6 +204,7 @@ void DictionaryWordSelectActivity::loop() {
   if (popup == Popup::NotFound || popup == Popup::Error) {
     if (millis() - popupTime >= POPUP_DURATION_MS) {
       popup = Popup::None;
+      popupText.clear();
       requestUpdate();
     }
     return;
@@ -279,7 +316,7 @@ void DictionaryWordSelectActivity::render(RenderLock&&) {
     snapshotIdx = -1;
     // drawPopup overlays the framebuffer and refreshes the display itself.
     // I18N.get directly: tr() only accepts literal key names.
-    GUI.drawPopup(renderer, I18N.get(popupMsg));
+    GUI.drawPopup(renderer, popupText.empty() ? I18N.get(popupMsg) : popupText.c_str());
     return;
   }
   renderer.displayBuffer(HalDisplay::FAST_REFRESH);
