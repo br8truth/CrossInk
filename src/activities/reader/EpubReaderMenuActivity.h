@@ -39,7 +39,8 @@ class EpubReaderMenuActivity final : public Activity {
     VIEW_BOOKMARKS,
     DELETE_BOOKMARKS,
     SAVE_CLIPPING,
-    VIEW_CLIPPINGS
+    VIEW_CLIPPINGS,
+    DICTIONARY
   };
 
   explicit EpubReaderMenuActivity(

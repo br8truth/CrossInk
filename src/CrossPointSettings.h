@@ -223,6 +223,7 @@ class CrossPointSettings {
     JOIN_NETWORK = 19,
     CREATE_HOTSPOT = 20,
     CREATE_CLIPPING = 21,
+    DICTIONARY = 22,
     SHORT_PWRBTN_COUNT
   };
 
@@ -286,6 +287,7 @@ class CrossPointSettings {
     LONG_MENU_JOIN_NETWORK = 18,
     LONG_MENU_CREATE_HOTSPOT = 19,
     LONG_MENU_CREATE_CLIPPING = 20,
+    LONG_MENU_DICTIONARY = 21,
     LONG_PRESS_MENU_ACTION_COUNT
   };
 
@@ -416,6 +418,8 @@ class CrossPointSettings {
   uint8_t epubRenderMode = 0;
   // SD card font family name, including optional range suffix (empty = use built-in fontFamily)
   char sdFontFamilyName[64] = "";
+  // Dictionary folder name under /dictionaries (empty = no dictionary)
+  char dictionaryName[64] = "";
   // Show hidden files/directories (starting with '.') in the file browser (0 = hidden, 1 = show)
   uint8_t showHiddenFiles = 0;
   // Hide file extensions in the file browser right-side value column (0 = show, 1 = hide)

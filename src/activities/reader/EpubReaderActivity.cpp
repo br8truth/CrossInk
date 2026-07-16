@@ -27,6 +27,7 @@
 #include "ClippingStore.h"
 #include "CrossPointSettings.h"
 #include "CrossPointState.h"
+#include "DictionaryWordSelectActivity.h"
 #include "EpubReaderBookmarkListActivity.h"
 #include "EpubReaderChapterSelectionActivity.h"
 #include "EpubReaderClippingListActivity.h"
@@ -1940,6 +1941,33 @@ void EpubReaderActivity::openReaderMenu() {
       });
 }
 
+void EpubReaderActivity::openDictionaryWordSelect() {
+  if (SETTINGS.dictionaryName[0] == '\0') {
+    pendingDictionaryFeedback = true;
+    dictionaryFeedbackShowTime = millis();
+    requestUpdate();
+    return;
+  }
+
+  std::unique_ptr<Page> page;
+  ReaderViewportLayout layout{};
+  {
+    RenderLock lock(*this);
+    if (!section || section->currentPage < 0 || section->currentPage >= section->pageCount) return;
+    page = section->loadPageFromSectionFile();
+    if (!page) return;
+    layout = computeReaderViewportLayout(renderer, automaticPageTurnActive);
+  }
+
+  pauseReadingPaceTimer("dictionary");
+  startActivityForResult(std::make_unique<DictionaryWordSelectActivity>(renderer, mappedInput, std::move(page),
+                                                                        layout.marginLeft, layout.marginTop),
+                         [this](const ActivityResult&) {
+                           resumeReadingPaceTimer("dictionary_return");
+                           requestUpdate();
+                         });
+}
+
 void EpubReaderActivity::loop() {
   if (!epub) {
     // Should never happen
@@ -1976,6 +2004,12 @@ void EpubReaderActivity::loop() {
       requestUpdate();
       return;
     }
+  }
+
+  if (pendingDictionaryFeedback && (millis() - dictionaryFeedbackShowTime) >= 1000UL) {
+    pendingDictionaryFeedback = false;
+    requestUpdate();
+    return;
   }
 
   if (pendingCompletedFeedback) {
@@ -2459,6 +2493,9 @@ void EpubReaderActivity::handleClippingJump(const ClippingJumpResult& clipping) 
 
 void EpubReaderActivity::onReaderMenuConfirm(EpubReaderMenuActivity::MenuAction action) {
   switch (action) {
+    case EpubReaderMenuActivity::MenuAction::DICTIONARY:
+      openDictionaryWordSelect();
+      break;
     case EpubReaderMenuActivity::MenuAction::SELECT_CHAPTER: {
       const int spineIdx = currentSpineIndex;
       const std::string path = epub->getPath();
@@ -3239,6 +3276,9 @@ void EpubReaderActivity::executeReaderQuickAction(CrossPointSettings::LONG_PRESS
     case CrossPointSettings::LONG_MENU_CREATE_CLIPPING:
       startClipSelection();
       break;
+    case CrossPointSettings::LONG_MENU_DICTIONARY:
+      openDictionaryWordSelect();
+      break;
     case CrossPointSettings::LONG_MENU_OFF:
     default:
       break;
@@ -3250,6 +3290,7 @@ bool EpubReaderActivity::quickActionUsesConfirmRelease(const CrossPointSettings:
     case CrossPointSettings::LONG_MENU_READING_STATS:
     case CrossPointSettings::LONG_MENU_CYCLE_PAGE_TURN:
     case CrossPointSettings::LONG_MENU_CREATE_CLIPPING:
+    case CrossPointSettings::LONG_MENU_DICTIONARY:
       return true;
     case CrossPointSettings::LONG_MENU_FOOTNOTES:
       return currentPageFootnotes.size() > 1;
@@ -3368,6 +3409,10 @@ bool EpubReaderActivity::executeShortPowerButtonAction() {
       mappedInput.suppressNextPowerConfirmRelease();
       executeReaderQuickAction(CrossPointSettings::LONG_MENU_CREATE_CLIPPING);
       return true;
+    case CrossPointSettings::SHORT_PWRBTN::DICTIONARY:
+      mappedInput.suppressNextPowerConfirmRelease();
+      executeReaderQuickAction(CrossPointSettings::LONG_MENU_DICTIONARY);
+      return true;
     default:
       return false;
   }
@@ -3460,6 +3505,10 @@ bool EpubReaderActivity::executeLongPowerButtonAction() {
     case CrossPointSettings::SHORT_PWRBTN::CREATE_CLIPPING:
       mappedInput.suppressNextPowerConfirmRelease();
       executeReaderQuickAction(CrossPointSettings::LONG_MENU_CREATE_CLIPPING);
+      return true;
+    case CrossPointSettings::SHORT_PWRBTN::DICTIONARY:
+      mappedInput.suppressNextPowerConfirmRelease();
+      executeReaderQuickAction(CrossPointSettings::LONG_MENU_DICTIONARY);
       return true;
     default:
       return false;
@@ -4301,6 +4350,9 @@ void EpubReaderActivity::renderContents(std::unique_ptr<Page> page, const int fo
         break;
     }
     drawToastBuffer(renderer, msg);
+  }
+  if (pendingDictionaryFeedback) {
+    drawToastBuffer(renderer, tr(STR_DICT_NO_DICT_SET));
   }
   if (pendingCompletedFeedback) {
     const char* msg = completedFeedbackIsFinished ? tr(STR_MARKED_FINISHED) : tr(STR_MARKED_UNFINISHED);
