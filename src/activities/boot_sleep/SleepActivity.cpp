@@ -307,8 +307,22 @@ bool tryOpenSleepDirectory(FsFile& dir, std::string& sleepDir, const std::string
   return false;
 }
 
-bool openPreferredSleepDirectory(FsFile& dir, std::string& sleepDir) {
+bool tryOpenStyledSleepDirectory(FsFile& dir, std::string& sleepDir, const std::string& parent, SleepImageMode mode) {
+  if (parent.empty()) {
+    return false;
+  }
+
+  const char* styleFolder = mode == SleepImageMode::Overlay ? "transparent" : "solid";
+  const std::string candidate = parent.back() == '/' ? parent + styleFolder : parent + "/" + styleFolder;
+  return tryOpenSleepDirectory(dir, sleepDir, candidate);
+}
+
+bool openPreferredSleepDirectory(FsFile& dir, std::string& sleepDir, SleepImageMode mode) {
   sleepDir.clear();
+
+  if (tryOpenStyledSleepDirectory(dir, sleepDir, APP_STATE.preferredSleepFolderPath, mode)) {
+    return true;
+  }
 
   if (tryOpenSleepDirectory(dir, sleepDir, APP_STATE.preferredSleepFolderPath)) {
     return true;
@@ -316,6 +330,11 @@ bool openPreferredSleepDirectory(FsFile& dir, std::string& sleepDir) {
 
   if (!APP_STATE.preferredSleepFolderPath.empty()) {
     LOG_INF("SLP", "Preferred sleep folder missing, falling back: %s", APP_STATE.preferredSleepFolderPath.c_str());
+  }
+
+  if (tryOpenStyledSleepDirectory(dir, sleepDir, "/.sleep", mode) ||
+      tryOpenStyledSleepDirectory(dir, sleepDir, "/sleep", mode)) {
+    return true;
   }
 
   if (tryOpenSleepDirectory(dir, sleepDir, "/.sleep")) {
@@ -337,9 +356,14 @@ bool selectPinnedSleepImage(SleepImageMode mode, SleepImageSelection& selection)
   }
 
   if (isBmpSleepImagePath(favorite)) {
-    selection.path = favorite;
-    selection.isPng = false;
-    return true;
+    if (mode == SleepImageMode::Custom) {
+      selection.path = favorite;
+      selection.isPng = false;
+      return true;
+    }
+
+    LOG_INF("SLP", "Pinned BMP sleep image does not match Transparent style, falling back: %s", favorite.c_str());
+    return false;
   }
 
   if (isPngSleepImagePath(favorite)) {
@@ -349,7 +373,7 @@ bool selectPinnedSleepImage(SleepImageMode mode, SleepImageSelection& selection)
       return true;
     }
 
-    LOG_INF("SLP", "Pinned PNG sleep image requires Page Overlay mode, falling back: %s", favorite.c_str());
+    LOG_INF("SLP", "Pinned PNG sleep image does not match Solid style, falling back: %s", favorite.c_str());
     return false;
   }
 
@@ -360,7 +384,7 @@ bool selectPinnedSleepImage(SleepImageMode mode, SleepImageSelection& selection)
 bool selectRandomSleepImage(SleepImageMode mode, SleepImageSelection& selection) {
   FsFile dir;
   std::string sleepDir;
-  if (!openPreferredSleepDirectory(dir, sleepDir)) {
+  if (!openPreferredSleepDirectory(dir, sleepDir, mode)) {
     return false;
   }
 
@@ -381,7 +405,7 @@ bool selectRandomSleepImage(SleepImageMode mode, SleepImageSelection& selection)
       continue;
     }
 
-    const bool isBmp = FsHelpers::hasBmpExtension(filename);
+    const bool isBmp = !allowPng && FsHelpers::hasBmpExtension(filename);
     const bool isPng = allowPng && FsHelpers::hasPngExtension(filename);
     if (!isBmp && !isPng) {
       file.close();
@@ -438,7 +462,9 @@ void SleepActivity::onEnter() {
   }
 
   overlayBackgroundBufferStored =
-      SETTINGS.sleepScreen == CrossPointSettings::SLEEP_SCREEN_MODE::OVERLAY && renderer.storeBwBuffer();
+      SETTINGS.sleepScreen == CrossPointSettings::SLEEP_SCREEN_MODE::OVERLAY &&
+      SETTINGS.sleepWallpaperStyle == CrossPointSettings::SLEEP_WALLPAPER_STYLE::WALLPAPER_TRANSPARENT &&
+      renderer.storeBwBuffer();
 
   // Show the popup in the reader's orientation when sleep starts from an open book.
   // Reset to portrait afterwards so the sleep screen renderer keeps its existing layout.
@@ -464,6 +490,9 @@ void SleepActivity::onEnter() {
         return renderCustomSleepScreen();
       }
     case (CrossPointSettings::SLEEP_SCREEN_MODE::OVERLAY):
+      if (SETTINGS.sleepWallpaperStyle == CrossPointSettings::SLEEP_WALLPAPER_STYLE::WALLPAPER_SOLID) {
+        return renderCustomSleepScreen();
+      }
       return renderOverlaySleepScreen();
     case (CrossPointSettings::SLEEP_SCREEN_MODE::READING_STATS_SLEEP):
       return renderReadingStatsSleepScreen();
